@@ -1,0 +1,29 @@
+version: 0.2
+
+phases:
+  pre_build:
+    commands:
+      - echo Logging in to Amazon ECR...
+      - aws ecr get-login-password --region $AWS_DEFAULT_REGION | docker login --username AWS --password-stdin $ECR_REPO_URI
+      - COMMIT_HASH=$(echo $CODEBUILD_RESOLVED_SOURCE_VERSION | cut -c 1-7)
+      - IMAGE_TAG=${COMMIT_HASH:=latest}
+      - echo "Image tag will be $IMAGE_TAG"
+  build:
+    commands:
+      - echo Build started on `date`
+      - echo Building the Docker image...
+      - docker build -t $ECR_REPO_URI:$IMAGE_TAG .
+      - docker tag $ECR_REPO_URI:$IMAGE_TAG $ECR_REPO_URI:latest
+  post_build:
+    commands:
+      - echo Build completed on `date`
+      - echo Pushing the Docker image...
+      - docker push $ECR_REPO_URI:$IMAGE_TAG
+      - docker push $ECR_REPO_URI:latest
+      - echo Writing task definition file...
+      - printf '{"family":"%s","taskRoleArn":"%s","executionRoleArn":"%s","networkMode":"awsvpc","containerDefinitions":[{"name":"%s","image":"%s:%s","portMappings":[{"containerPort":80,"protocol":"tcp"}]}],"requiresCompatibilities":["FARGATE"],"cpu":"%s","memory":"%s"}' "$TASK_DEF_FAMILY" "$TASK_ROLE_ARN" "$EXECUTION_ROLE_ARN" "$CONTAINER_NAME" "$ECR_REPO_URI" "$IMAGE_TAG" "$TASK_CPU" "$TASK_MEMORY" > taskdef.json
+      - cat taskdef.json
+artifacts:
+  files:
+    - taskdef.json
+    - appspec.yaml
